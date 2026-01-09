@@ -2,6 +2,7 @@
 检索路由
 """
 import logging
+from typing import List
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -42,12 +43,20 @@ class ResultItem(BaseModel):
     url: str
 
 
+# 检索响应模型（带元信息）
+class SearchResponse(BaseModel):
+    """检索响应（封装格式）"""
+    total: int = Field(..., description="结果总数")
+    query: str = Field(..., description="查询文本")
+    data: List[ResultItem] = Field(..., description="结果列表")
+
+
 @router.post("/search")
-async def search(request: SearchRequest) -> ResultItem:
+async def search(request: SearchRequest) -> SearchResponse:
     """
     向量检索接口
 
-    根据查询文本返回最相似的文档
+    根据查询文本返回最相似的多个文档（封装格式）
     """
     try:
         # 执行检索
@@ -57,42 +66,41 @@ async def search(request: SearchRequest) -> ResultItem:
         )
 
         if not results:
-            # 如果没有结果，返回空对象
-            return ResultItem(
+            # 如果没有结果，返回空数据
+            return SearchResponse(
+                total=0,
                 query=request.query,
-                context="",
-                book="",
-                chapter="",
-                chapter_name="",
-                section="",
-                score=0.0,
-                url=""
+                data=[]
             )
 
-        # 返回第一个结果
-        item = results[0]
-        return ResultItem(
+        # 构建结果列表
+        result_items = [
+            ResultItem(
+                query=request.query,
+                context=item["context"],
+                book=item["book"],
+                chapter=item["chapter"],
+                chapter_name=item["chapter_name"],
+                section=item["section"],
+                score=item["score"],
+                url=item["url"]
+            )
+            for item in results
+        ]
+
+        # 返回封装格式
+        return SearchResponse(
+            total=len(result_items),
             query=request.query,
-            context=item["context"],
-            book=item["book"],
-            chapter=item["chapter"],
-            chapter_name=item["chapter_name"],
-            section=item["section"],
-            score=item["score"],
-            url=item["url"]
+            data=result_items
         )
 
     except Exception as e:
         logger.error(f"检索失败: {e}")
-        return ResultItem(
+        return SearchResponse(
+            total=0,
             query=request.query,
-            context="",
-            book="",
-            chapter="",
-            chapter_name="",
-            section="",
-            score=0.0,
-            url=""
+            data=[]
         )
 
 

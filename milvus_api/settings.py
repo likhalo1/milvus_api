@@ -24,7 +24,7 @@ class APIConfig:
 
     def __init__(self):
         self.host = os.getenv("API_HOST", "0.0.0.0")
-        self.port = int(os.getenv("API_PORT", "8000"))
+        self.port = int(os.getenv("API_PORT", "8001"))
         self.top_k_default = int(os.getenv("TOP_K_DEFAULT", "5"))
         self.rerank_top_n = int(os.getenv("RERANK_TOP_N", "3"))
 

@@ -28,6 +28,8 @@ neo4j/
 │   ├── test_search.py       # 测试向量检索
 │   ├── test_chat.py         # 测试 RAG 问答
 │   ├── test_batch.py        # 批量测试
+│   ├── test_wrapped_output.py # 测试封装格式（多条结果）
+│   ├── test_chat_output.py  # 测试 chat 接口输出
 │   └── test_context_field.py # 测试 context 字段
 │
 ├── scripts/                  # 数据处理脚本（已完成，不用管）
@@ -64,6 +66,17 @@ MILVUS_CONFIG = {
 }
 ```
 
+### API 配置 (milvus_api/settings.py)
+
+```python
+API_CONFIG = {
+    "host": "0.0.0.0",
+    "port": 8001,           # API 默认端口
+    "top_k_default": 5,     # 默认返回结果数
+    "rerank_top_n": 3       # Rerank 返回结果数
+}
+```
+
 ### Milvus Collection Schema
 
 ```python
@@ -94,21 +107,46 @@ MILVUS_CONFIG = {
 }
 ```
 
-**响应**：
+**响应**（封装格式）：
 ```json
 {
+    "total": 5,
     "query": "类风湿关节炎的诊断标准是什么？",
-    "context": "美国风湿病学会（ACR）和欧洲抗风湿病联盟（EULAR）在2010年制定了类风湿性关节炎（RA）的新分类标准...",
-    "book": "免疫与风湿性疾病",
-    "chapter": "第3章",
-    "chapter_name": "类风湿关节炎Rheumatoid Arthritis",
-    "section": "Dx诊断",
-    "score": 0.8534,
-    "url": "data/input/免疫与风湿性疾病/第3章 类风湿关节炎.md"
+    "data": [
+        {
+            "query": "类风湿关节炎的诊断标准是什么？",
+            "context": "美国风湿病学会（ACR）和欧洲抗风湿病联盟（EULAR）在2010年制定了类风湿性关节炎（RA）的新分类标准...",
+            "book": "免疫与风湿性疾病",
+            "chapter": "第3章",
+            "chapter_name": "类风湿关节炎Rheumatoid Arthritis",
+            "section": "Dx诊断",
+            "score": 0.8534,
+            "url": "data/input/免疫与风湿性疾病/第3章 类风湿关节炎.md"
+        },
+        {
+            "query": "类风湿关节炎的诊断标准是什么？",
+            "context": "血清学标准阳性且满足雷诺现象...",
+            "book": "免疫与风湿性疾病",
+            "chapter": "第33章",
+            "chapter_name": "混合性结缔组织病",
+            "section": "诊断",
+            "score": 0.7772,
+            "url": "data/input/免疫与风湿性疾病/第33章.md"
+        }
+        // ... 共5条结果
+    ]
 }
 ```
 
-**字段说明**：
+**响应字段说明**：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `total` | int | 返回的结果总数（默认5条） |
+| `query` | string | 用户输入的查询文本 |
+| `data` | array | 结果列表，每个元素包含以下字段 |
+
+**data 数组中每个元素的字段**：
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -172,19 +210,16 @@ cd milvus_api
 python main.py
 ```
 
-服务运行在 `http://localhost:8001`
+服务运行在 `http://localhost:8001`（默认端口，可在 `settings.py` 中修改）
 
 ### 测试接口
 
 ```bash
-# 测试检索
-python milvus_api_test/test_search.py
+# 测试检索接口（返回多条结果）
+python milvus_api_test/test_wrapped_output.py
 
-# 测试问答
-python milvus_api_test/test_chat.py
-
-# 批量测试
-python milvus_api_test/test_batch.py
+# 测试问答接口（返回AI生成的答案）
+python milvus_api_test/test_chat_output.py
 ```
 
 ### Swagger 文档
@@ -223,9 +258,48 @@ python milvus_api_test/test_batch.py
 
 #### 输出解析
 
-**检索接口** - 提取结果：`$.context`
+**检索接口**：
+- 返回格式为 `{"total": int, "query": string, "data": [...]}`
+- 遍历所有结果：`data.data`
+- 提取第一条内容：`data.data[0].context`
 
-**问答接口** - 提取答案：`$.context`
+**问答接口**：
+- 返回单个对象
+- 提取答案：`$.context`
+
+**客户端代码示例**：
+
+Python:
+```python
+# 检索接口
+response = requests.post("http://localhost:8001/api/v1/search", json={"query": "..."})
+data = response.json()
+total = data['total']        # 结果总数
+results = data['data']       # 结果列表
+for item in results:
+    print(item['context'])
+
+# 问答接口
+response = requests.post("http://localhost:8001/api/v1/chat", json={"query": "..."})
+data = response.json()
+answer = data['context']     # AI生成的答案
+```
+
+JavaScript:
+```javascript
+// 检索接口
+const res = await fetch('http://localhost:8001/api/v1/search', {...});
+const data = await res.json();
+console.log(data.total);     // 结果总数
+data.data.forEach(item => {
+    console.log(item.context);
+});
+
+// 问答接口
+const res = await fetch('http://localhost:8001/api/v1/chat', {...});
+const data = await res.json();
+console.log(data.context);   // AI生成的答案
+```
 
 ---
 
@@ -268,7 +342,10 @@ python-dotenv>=1.0.0
 1. **向量维度**：必须是 **1024**
 2. **Milvus 字段名**：正文内容字段是 `context`，不是 `text`
 3. **向量字段**：检索使用的向量字段是 `context_dense`
-4. **端口冲突**：8000 端口可能被 Milvus Attu 占用，默认使用 8001
+4. **默认端口**：API 默认运行在 **8001** 端口（在 `settings.py` 中配置）
+5. **返回格式**：
+   - `/api/v1/search` 返回封装格式 `{"total": int, "query": string, "data": [...]}`
+   - `/api/v1/chat` 返回单个对象 `{"query": string, "context": string, ...}`
 
 ---
 
